@@ -25,7 +25,7 @@ public class PlayerController : MonoBehaviour
     [SerializeField] private LayerMask ceilingMask = ~0;
 
     [Header("Look")]
-    [SerializeField] private float mouseSensitivity = 0.1f;
+    [SerializeField] private float mouseSensitivity = 0.02f;
     [SerializeField] private float maxLookAngle = 80f;
 
     [Header("Animation")]
