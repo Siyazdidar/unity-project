@@ -47,7 +47,7 @@ NavMeshAgent:
   m_GameObject: {fileID: 100000001}
   m_Enabled: 1
   m_AgentTypeID: 0
-  m_Radius: 0.45
+  m_Radius: 0.28
   m_Speed: 2.2
   m_Acceleration: 10
   avoidancePriority: 50
@@ -56,7 +56,7 @@ NavMeshAgent:
   m_AutoTraverseOffMeshLink: 1
   m_AutoBraking: 1
   m_AutoRepath: 1
-  m_Height: 2.1
+  m_Height: 1.85
   m_BaseOffset: 0
   m_WalkableMask: 4294967295
   m_ObstacleAvoidanceType: 4
@@ -79,10 +79,10 @@ CapsuleCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 2
-  m_Radius: 0.45
-  m_Height: 2.1
+  m_Radius: 0.28
+  m_Height: 1.85
   m_Direction: 1
-  m_Center: {x: 0, y: 1.05, z: 0}
+  m_Center: {x: 0, y: 0.925, z: 0}
 --- !u!82 &100000005
 AudioSource:
   m_ObjectHideFlags: 0
@@ -229,8 +229,9 @@ MonoBehaviour:
   cornerPredictionDistance: 3
   stuckTimeout: 3.5
   canOpenDoors: 1
-  doorCheckDistance: 1.8
-  doorOpenCooldown: 1.2
+  doorCheckDistance: 2
+  doorOpenCooldown: 0.8
+  autoFixBlockedDoorNavMesh: 1
   packSize: 2
   packSpawnMinDistFromPlayer: 10
   packHowlRadius: 35

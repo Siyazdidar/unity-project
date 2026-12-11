@@ -1,4 +1,5 @@
 #if UNITY_EDITOR
+using Unity.AI.Navigation;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -34,7 +35,43 @@ public static class MonsterEditorTools
         }
 
         Selection.activeGameObject = monsterObj;
-        Debug.Log("[MonsterEditorTools] CobbMonster и MonsterPhaseManager добавлены на сцену. Не забудь запечь NavMesh (или добавить RuntimeNavMeshBaker).");
+        Debug.Log("[MonsterEditorTools] CobbMonster и MonsterPhaseManager добавлены на сцену. Используй 'Tools/Cobb Monster/Fix Doors & Bake NavMesh' или добавь RuntimeNavMeshBaker.");
+    }
+
+    [MenuItem("Tools/Cobb Monster/Fix Doors & Bake NavMesh")]
+    public static void FixDoorsAndBakeNavMesh()
+    {
+        DoorOpen[] doors = Object.FindObjectsByType<DoorOpen>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        for (int i = 0; i < doors.Length; i++)
+        {
+            if (doors[i] == null) continue;
+            Undo.RecordObject(doors[i].gameObject, "Mark Door Ignore NavMesh");
+            doors[i].EnsureNavMeshIgnore();
+            EditorUtility.SetDirty(doors[i].gameObject);
+        }
+
+        NavMeshSurface[] surfaces = Object.FindObjectsByType<NavMeshSurface>(FindObjectsSortMode.None);
+        if (surfaces.Length == 0)
+        {
+            GameObject navObj = new GameObject("NavMeshSurface_Asylum");
+            NavMeshSurface newSurface = navObj.AddComponent<NavMeshSurface>();
+            newSurface.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
+            newSurface.overrideVoxelSize = true;
+            newSurface.voxelSize = 0.09f;
+            Undo.RegisterCreatedObjectUndo(navObj, "Create NavMeshSurface");
+            surfaces = new[] { newSurface };
+        }
+
+        for (int i = 0; i < surfaces.Length; i++)
+        {
+            if (surfaces[i] == null) continue;
+            surfaces[i].overrideVoxelSize = true;
+            surfaces[i].voxelSize = 0.09f;
+            RuntimeNavMeshBaker.BuildNavMeshIgnoringDoors(surfaces[i]);
+            EditorUtility.SetDirty(surfaces[i]);
+        }
+
+        Debug.Log($"[MonsterEditorTools] Исключено дверей из NavMesh: {doors.Length}, перепечено поверхностей: {surfaces.Length}.");
     }
 
     [MenuItem("Tools/Cobb Monster/Add Runtime NavMesh Baker")]
