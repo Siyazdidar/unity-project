@@ -1,3 +1,4 @@
+using Unity.AI.Navigation;
 using UnityEngine;
 
 public class DoorOpen : MonoBehaviour
@@ -9,10 +10,18 @@ public class DoorOpen : MonoBehaviour
     private Quaternion closedRotation;
     private Quaternion openRotation;
 
+    public bool IsOpen => isOpen;
+
+    private void Reset()
+    {
+        EnsureNavMeshIgnore();
+    }
+
     private void Awake()
     {
         closedRotation = transform.localRotation;
         openRotation = closedRotation * Quaternion.Euler(0f, openAngle, 0f);
+        EnsureNavMeshIgnore();
     }
 
     private void Update()
@@ -24,5 +33,22 @@ public class DoorOpen : MonoBehaviour
     public void ToggleDoor()
     {
         isOpen = !isOpen;
+    }
+
+    public void OpenDoor()
+    {
+        isOpen = true;
+    }
+
+    public void EnsureNavMeshIgnore()
+    {
+        NavMeshModifier modifier = GetComponent<NavMeshModifier>();
+        if (modifier == null)
+        {
+            modifier = gameObject.AddComponent<NavMeshModifier>();
+        }
+
+        modifier.ignoreFromBuild = true;
+        modifier.applyToChildren = true;
     }
 }

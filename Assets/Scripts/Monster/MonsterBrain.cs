@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using UnityEngine;
 using UnityEngine.AI;
 using UnityEngine.Events;
@@ -81,8 +80,10 @@ public class MonsterBrain : MonoBehaviour
 
     [Header("Взаимодействие с дверями")]
     public bool canOpenDoors = true;
-    public float doorCheckDistance = 1.8f;
-    public float doorOpenCooldown = 1.2f;
+    public float doorCheckDistance = 2.0f;
+    public float doorOpenCooldown = 0.8f;
+    [Tooltip("Автоматически перестраивает NavMeshSurface на старте, если двери запеклись как стены.")]
+    public bool autoFixBlockedDoorNavMesh = true;
 
     [Header("Стая (фаза Pack)")]
     public int packSize = 2;
@@ -171,6 +172,10 @@ public class MonsterBrain : MonoBehaviour
     private void Start()
     {
         ResolvePlayerReference();
+        if (autoFixBlockedDoorNavMesh)
+        {
+            RuntimeNavMeshBaker.EnsureSceneNavMeshPassesThroughDoors();
+        }
         EnsureOnNavMesh();
         lastProgressPos = transform.position;
         if (player != null)
@@ -1028,7 +1033,7 @@ public class MonsterBrain : MonoBehaviour
         return false;
     }
 
-    // ---------- ДВЕРИ (СОВМЕСТИМО С ВЕТКОЙ doors БЕЗ ЗАВИСИМОСТИ) ----------
+    // ---------- ДВЕРИ (ОТКРЫВАЕТ ОБЕ СТВОРКИ И НЕ ЗАСТРЕВАЕТ В ПРОЁМЕ) ----------
     private void TryOpenNearbyDoor()
     {
         if (!canOpenDoors || Time.time < nextDoorCheckTime)
@@ -1036,35 +1041,50 @@ public class MonsterBrain : MonoBehaviour
             return;
         }
 
-        nextDoorCheckTime = Time.time + 0.35f;
+        nextDoorCheckTime = Time.time + 0.25f;
 
-        Vector3 origin = transform.position + Vector3.up * 1.1f;
-        if (!Physics.SphereCast(origin, 0.4f, transform.forward, out RaycastHit hit, doorCheckDistance, ~0, QueryTriggerInteraction.Ignore))
+        Vector3 checkCenter = transform.position + Vector3.up * 1.0f + transform.forward * 0.75f;
+        Collider[] hits = Physics.OverlapSphere(checkCenter, doorCheckDistance, ~0, QueryTriggerInteraction.Ignore);
+        if (hits == null || hits.Length == 0)
         {
             return;
         }
 
-        MonoBehaviour[] behaviours = hit.collider.GetComponentsInParent<MonoBehaviour>();
-        for (int i = 0; i < behaviours.Length; i++)
+        Collider monsterCol = GetComponent<Collider>();
+        bool openedAny = false;
+        Vector3 noisePoint = checkCenter;
+
+        for (int i = 0; i < hits.Length; i++)
         {
-            MonoBehaviour b = behaviours[i];
-            if (b == null || b.GetType().Name != "DoorOpen")
+            Collider hitCol = hits[i];
+            if (hitCol == null || hitCol.transform == transform || hitCol.transform.IsChildOf(transform))
             {
                 continue;
             }
 
-            Type t = b.GetType();
-            FieldInfo isOpenField = t.GetField("isOpen", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            bool alreadyOpen = isOpenField != null && isOpenField.FieldType == typeof(bool) && (bool)isOpenField.GetValue(b);
-
-            if (!alreadyOpen)
+            DoorOpen door = hitCol.GetComponentInParent<DoorOpen>();
+            if (door == null)
             {
-                MethodInfo toggle = t.GetMethod("ToggleDoor", BindingFlags.Instance | BindingFlags.Public);
-                toggle?.Invoke(b, null);
-                nextDoorCheckTime = Time.time + doorOpenCooldown;
-                NoiseSystem.Emit(hit.point, 10f, NoiseType.Door, gameObject);
+                continue;
             }
-            return;
+
+            if (monsterCol != null)
+            {
+                Physics.IgnoreCollision(monsterCol, hitCol, true);
+            }
+
+            if (!door.IsOpen)
+            {
+                door.OpenDoor();
+                openedAny = true;
+                noisePoint = door.transform.position;
+            }
+        }
+
+        if (openedAny)
+        {
+            nextDoorCheckTime = Time.time + doorOpenCooldown;
+            NoiseSystem.Emit(noisePoint, 10f, NoiseType.Door, gameObject);
         }
     }
 
