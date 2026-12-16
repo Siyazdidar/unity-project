@@ -10,7 +10,6 @@ internal sealed class AsylumSave
     public float yaw;
     public float elapsed;
     public bool practice;
-    public bool flashlight;
 
     public int Count
     {
@@ -58,7 +57,6 @@ internal sealed class AsylumSettings
     public float sensitivity = 1f;
     public float brightness = 1f;
     public float movement = .75f;
-    public bool shadows = true;
 
     public static AsylumSettings Read()
     {

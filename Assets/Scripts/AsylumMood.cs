@@ -1,32 +1,21 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
 public sealed class AsylumMood : MonoBehaviour
 {
-    private Light lamp;
     private AudioSource air;
+    private AudioSource atmosphere;
     private AudioClip hum, chime;
     private VolumeProfile profile;
     private ColorAdjustments grade;
-    public bool FlashlightOn => lamp.enabled;
 
     private void Awake()
     {
         Camera cam = GetComponentInChildren<Camera>();
         cam.GetUniversalAdditionalCameraData().renderPostProcessing = true;
-        var mount = new GameObject("Pocket torch");
+        var mount = new GameObject("Hospital ambience");
         mount.transform.SetParent(cam.transform,false);
-        mount.transform.localPosition = new Vector3(.12f,-.09f,.22f);
-        lamp = mount.AddComponent<Light>();
-        lamp.type = LightType.Spot;
-        lamp.range = 18f;
-        lamp.spotAngle = 57f;
-        lamp.innerSpotAngle = 24f;
-        lamp.intensity = 4f;
-        lamp.color = new Color(1,.88f,.71f);
-        lamp.enabled = false;
         var volume = mount.AddComponent<Volume>();
         volume.isGlobal = true;
         volume.priority = 50;
@@ -53,6 +42,11 @@ public sealed class AsylumMood : MonoBehaviour
         hum.SetData(samples,0);
         air.clip=hum;
         air.Play();
+        atmosphere = mount.AddComponent<AudioSource>();
+        atmosphere.clip = Resources.Load<AudioClip>("HospitalAtmosphere");
+        atmosphere.loop = true;
+        atmosphere.volume = 0f;
+        atmosphere.Play();
         samples=new float[rate/2];
         for(int i=0;i<samples.Length;i++){
             float t=i/(float)rate;
@@ -65,13 +59,8 @@ public sealed class AsylumMood : MonoBehaviour
     internal void Configure(AsylumSettings options){
         grade.postExposure.Override(Mathf.Log(options.brightness,2)-.42f);
         air.volume=options.ambience;
-        lamp.shadows=options.shadows?LightShadows.Soft:LightShadows.None;
+        atmosphere.volume = options.ambience * .48f;
     }
-    public void SetFlashlight(bool on)=>lamp.enabled=on;
     public void KeySound()=>air.PlayOneShot(chime);
-    private void Update(){
-        if(!AsylumMenu.Blocking && !MonsterAttackHandler.AnyPlayerDead && GetComponent<PlayerController>().enabled &&
-           Keyboard.current!=null && Keyboard.current.fKey.wasPressedThisFrame) SetFlashlight(!FlashlightOn);
-    }
     private void OnDestroy(){Destroy(profile);Destroy(hum);Destroy(chime);}
 }

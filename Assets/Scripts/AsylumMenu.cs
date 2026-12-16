@@ -242,15 +242,10 @@ public sealed class AsylumMenu : MonoBehaviour
         settings.sensitivity = Slider(274,"Mouse sensitivity",settings.sensitivity,.2f,2f);
         settings.brightness = Slider(334,"Brightness",settings.brightness,.55f,1.7f);
         settings.movement = Slider(394,"Hand movement",settings.movement,0,1);
-        if (Button(80,462,settings.shadows ? "Flashlight shadows on" : "Flashlight shadows off",false,450))
-        {
-            settings.shadows=!settings.shadows;
-            GUI.changed=true;
-        }
         if (GUI.changed) ApplyOptions();
-        if (Button(80,540,"Save",true,221)) Back();
-        if (Button(315,540,"Reset",false,215)) { settings = new AsylumSettings(); ApplyOptions(); }
-        Text(new Rect(80,609,580,32),"Esc   /   Save and return",16,Muted);
+        if (Button(80,470,"Save",true,221)) Back();
+        if (Button(315,470,"Reset",false,215)) { settings = new AsylumSettings(); ApplyOptions(); }
+        Text(new Rect(80,539,580,32),"Esc   /   Save and return",16,Muted);
     }
 
     private void OnGUI()
@@ -312,7 +307,7 @@ public sealed class AsylumMenu : MonoBehaviour
 #endif
             }
             Text(new Rect(80,581,630,30),"WASD   Move      Shift   Run      Ctrl   Crouch",17,Muted);
-            Text(new Rect(80,615,650,30),"E   Interact      F   Flashlight      Space   Jump      Esc   Pause",17,Muted);
+            Text(new Rect(80,615,650,30),"E   Interact      Space   Jump      Esc   Pause",17,Muted);
             Fill(new Rect(80,666,450,1),new Color(.64f,.42f,.42f,.35f));
             Text(new Rect(80,673,660,30),"Progress saves after each key.",16,Accent);
         }

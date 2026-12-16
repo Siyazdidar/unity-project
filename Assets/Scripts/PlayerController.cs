@@ -39,6 +39,7 @@ public class PlayerController : MonoBehaviour
 
     private readonly Collider[] ceilingHits = new Collider[8];
 
+    private HospitalLift lift;
     private CharacterController controller;
     private float verticalVelocity;
     private float cameraPitch;
@@ -47,6 +48,7 @@ public class PlayerController : MonoBehaviour
     private void Awake()
     {
         controller = GetComponent<CharacterController>();
+        lift = gameObject.AddComponent<HospitalLift>();
 
         // Rigidbody conflicts with CharacterController (makes the player fly).
         Rigidbody rb = GetComponent<Rigidbody>();
@@ -87,7 +89,7 @@ public class PlayerController : MonoBehaviour
 
     private void Update()
     {
-        if (AsylumMenu.Blocking) return;
+        if (AsylumMenu.Blocking || lift.Busy) return;
         if (Keyboard.current != null && Keyboard.current.iKey.wasPressedThisFrame)
         {
             IsInvincible = !IsInvincible;
@@ -179,6 +181,16 @@ public class PlayerController : MonoBehaviour
         Vector3 planar = Vector3.ProjectOnPlane(controller.velocity, Vector3.up);
         arms?.Animate(planar.magnitude, controller.isGrounded, !grounded && controller.isGrounded,
             isCrouching, verticalVelocity, lookDelta, MotionScale);
+    }
+
+    internal void StepOutOfLift(Vector3 position)
+    {
+        controller.enabled = false;
+        transform.position = position;
+        verticalVelocity = 0f;
+        controller.enabled = true;
+        Physics.SyncTransforms();
+        if (TryGetComponent<PlayerNoise>(out var noise)) noise.ResetPosition();
     }
 
     public void ReachForKey() => arms?.Reach();

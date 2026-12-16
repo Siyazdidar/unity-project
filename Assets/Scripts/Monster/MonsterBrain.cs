@@ -644,12 +644,16 @@ public class MonsterBrain : MonoBehaviour
                 if (patrolWaitTimer >= patrolWaitTime)
                 {
                     patrolWaitTimer = 0f;
-                    patrolIndex = (patrolIndex + 1) % patrolPoints.Length;
-                    var point = patrolPoints[patrolIndex];
-                    if (point != null && CanReach(point.position))
+                    for (int offset = 1; offset <= patrolPoints.Length; offset++)
+                    {
+                        int next = (patrolIndex + offset) % patrolPoints.Length;
+                        var point = patrolPoints[next];
+                        if (point == null || !CanReach(point.position)) continue;
+                        patrolIndex = next;
                         SetDestinationSafe(point.position);
-                    else
-                        patrolIndex = -1;
+                        return;
+                    }
+                    patrolIndex = -1;
                 }
             }
         }

@@ -49,7 +49,6 @@ public sealed class EscapeObjective : MonoBehaviour
             keys[i].gameObject.SetActive((save.keyMask & (1 << i)) == 0);
         Collected = save.Count;
         player.Restore(save);
-        GetComponent<AsylumMood>().SetFlashlight(save.flashlight);
         if (Unlocked) exitLight.color = Mint;
         // Don't respawn the hunter within striking distance of the checkpoint.
         foreach (var brain in FindObjectsByType<MonsterBrain>())
@@ -72,8 +71,7 @@ public sealed class EscapeObjective : MonoBehaviour
         var save = new AsylumSave
         {
             keyMask = mask, position = transform.position, yaw = transform.eulerAngles.y,
-            elapsed = Time.time - started, practice = player.UsedInvincibility,
-            flashlight = GetComponent<AsylumMood>().FlashlightOn
+            elapsed = Time.time - started, practice = player.UsedInvincibility
         };
         save.Write();
     }
