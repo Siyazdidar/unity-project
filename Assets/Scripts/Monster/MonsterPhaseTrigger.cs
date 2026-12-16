@@ -40,7 +40,7 @@ public class MonsterPhaseTrigger : MonoBehaviour
 
         triggered = true;
 
-        MonsterPhaseManager manager = FindFirstObjectByType<MonsterPhaseManager>();
+        MonsterPhaseManager manager = FindAnyObjectByType<MonsterPhaseManager>();
         if (manager != null)
         {
             if (!onlyUpgrade || targetPhase > manager.CurrentPhase)
@@ -50,7 +50,7 @@ public class MonsterPhaseTrigger : MonoBehaviour
             return;
         }
 
-        MonsterBrain[] monsters = FindObjectsByType<MonsterBrain>(FindObjectsSortMode.None);
+        MonsterBrain[] monsters = FindObjectsByType<MonsterBrain>();
         for (int i = 0; i < monsters.Length; i++)
         {
             if (monsters[i] != null && (!onlyUpgrade || targetPhase > monsters[i].phase))

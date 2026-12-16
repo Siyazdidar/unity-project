@@ -72,6 +72,9 @@ public class MonsterAttackHandler : MonoBehaviour
             return;
         }
 
+        if (player.TryGetComponent<PlayerController>(out var controller) && controller.IsInvincible)
+            return;
+
         CurrentHitsTaken++;
         flashAlpha = 0.75f;
         onPlayerHit?.Invoke();
@@ -152,7 +155,7 @@ public class MonsterAttackHandler : MonoBehaviour
             AnyPlayerDead = false;
             ScentTrail.Clear();
             NoiseSystem.ClearHistory();
-            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+            AsylumMenu.Retry();
         }
     }
 
@@ -198,11 +201,11 @@ public class MonsterAttackHandler : MonoBehaviour
         };
         subStyle.normal.textColor = Color.white;
 
-        GUI.Label(new Rect(0, Screen.height * 0.36f, Screen.width, 70), "ОН ПОЙМАЛ ТЕБЯ", titleStyle);
+        GUI.Label(new Rect(0, Screen.height * 0.36f, Screen.width, 70), "IT CAUGHT YOU", titleStyle);
 
         if (allowQuickRestartWithR && elapsed > 0.6f)
         {
-            GUI.Label(new Rect(0, Screen.height * 0.48f, Screen.width, 40), "Нажми [R] чтобы начать заново", subStyle);
+            GUI.Label(new Rect(0, Screen.height * 0.52f, Screen.width, 40), "R   Retry       Esc   Main menu", subStyle);
         }
     }
 }

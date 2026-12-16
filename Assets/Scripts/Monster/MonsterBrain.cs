@@ -1,11 +1,10 @@
 using System;
-using System.Reflection;
 using UnityEngine;
 using UnityEngine.AI;
 using UnityEngine.Events;
 
 public enum MonsterPhase { Incapacitated, Hearing, Sight, Smell, Pack }
-public enum MonsterState { Idle, Patrol, Investigate, Chase, Search }
+public enum MonsterState { Idle, Patrol, Investigate, Chase, Search, Retreat }
 
 /// <summary>
 /// Cobb Can Move style adaptive horror monster AI.
@@ -79,16 +78,18 @@ public class MonsterBrain : MonoBehaviour
     public float cornerPredictionDistance = 3.0f;
     public float stuckTimeout = 3.5f;
 
-    [Header("Взаимодействие с дверями")]
-    public bool canOpenDoors = true;
-    public float doorCheckDistance = 1.8f;
-    public float doorOpenCooldown = 1.2f;
-
     [Header("Стая (фаза Pack)")]
+    [Tooltip("В финале с четырьмя ключами один монстр видит, второй слышит.")]
+    public bool splitPackSenses;
     public int packSize = 2;
     public float packSpawnMinDistFromPlayer = 10f;
     public float packHowlRadius = 35f;
     public bool isPackMember = false;
+
+    private bool SplitPair => phase == MonsterPhase.Pack && splitPackSenses;
+    public bool CanHear => SplitPair ? isPackMember : phase >= MonsterPhase.Hearing;
+    public bool CanSee => SplitPair ? !isPackMember : phase >= MonsterPhase.Sight;
+    public bool CanSmell => !SplitPair && phase >= MonsterPhase.Smell;
 
     [Header("События (можно привязать UI/Звук/Логику)")]
     public UnityEvent<MonsterPhase> onPhaseChanged;
@@ -123,9 +124,16 @@ public class MonsterBrain : MonoBehaviour
     private float searchSubPointTimer;
     private float awareness;
     private float nextAttackTime;
-    private float nextDoorCheckTime;
+    private DoorOpen blockedDoor;
+    private Vector3 blockedPoint;
+    private float retreatStart;
+    private bool retreatMoving;
+    private NavMeshPath reachabilityPath;
+    private float nextScentCheck;
+    private float nextPatrolCheck;
     private float nextLightCheckTime;
     private float nextPackHowlTime;
+    private float lastHeardAt = float.NegativeInfinity;
     private float roarPauseUntil;
 
     private int patrolIndex = -1;
@@ -161,11 +169,13 @@ public class MonsterBrain : MonoBehaviour
     private void OnEnable()
     {
         NoiseSystem.OnNoiseDetailed += OnNoiseHeardDetailed;
+        DoorOpen.Closing += OnDoorClosing;
     }
 
     private void OnDisable()
     {
         NoiseSystem.OnNoiseDetailed -= OnNoiseHeardDetailed;
+        DoorOpen.Closing -= OnDoorClosing;
     }
 
     private void Start()
@@ -186,7 +196,7 @@ public class MonsterBrain : MonoBehaviour
     {
         if (player == null)
         {
-            PlayerController pc = FindFirstObjectByType<PlayerController>();
+            PlayerController pc = FindAnyObjectByType<PlayerController>();
             if (pc != null)
             {
                 player = pc.transform;
@@ -204,7 +214,7 @@ public class MonsterBrain : MonoBehaviour
 
         if (player == null)
         {
-            CharacterController cc = FindFirstObjectByType<CharacterController>();
+            CharacterController cc = FindAnyObjectByType<CharacterController>();
             if (cc != null)
             {
                 player = cc.transform;
@@ -268,7 +278,19 @@ public class MonsterBrain : MonoBehaviour
 
     private void ApplyPhase(MonsterPhase newPhase, bool announce)
     {
+        bool enteringPair = phase != MonsterPhase.Pack && newPhase == MonsterPhase.Pack && splitPackSenses;
         phase = newPhase;
+        if (enteringPair)
+        {
+            // Don't carry a scent trail or the previous sound target into the visual hunt.
+            followingScent = false;
+            isUrgentInvestigate = false;
+            awareness = 0f;
+            seesPlayer = false;
+            lastKnownPos = transform.position;
+            if (IsAgentReady()) agent.ResetPath();
+            SetState(MonsterState.Idle);
+        }
         onPhaseChanged?.Invoke(phase);
 
         if (phase == MonsterPhase.Incapacitated)
@@ -307,7 +329,8 @@ public class MonsterBrain : MonoBehaviour
     {
         GameObject sourcePrefab = monsterPrefab != null ? monsterPrefab : gameObject;
 
-        for (int i = 0; i < packSize; i++)
+        int count = SplitPair ? 1 : packSize;
+        for (int i = 0; i < count; i++)
         {
             if (!TryFindPackSpawnPoint(out Vector3 spawnPos))
             {
@@ -315,7 +338,7 @@ public class MonsterBrain : MonoBehaviour
             }
 
             GameObject clone = Instantiate(sourcePrefab, spawnPos, Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f));
-            clone.name = $"{gameObject.name}_PackClone_{i + 1}";
+            clone.name = SplitPair ? "CobbMonster (Hearing)" : $"{gameObject.name}_PackClone_{i + 1}";
 
             if (packCloneMaterial != null)
             {
@@ -329,6 +352,9 @@ public class MonsterBrain : MonoBehaviour
             if (brain != null)
             {
                 brain.isPackMember = true;
+                brain.splitPackSenses = splitPackSenses;
+                brain.attackRange = attackRange;
+                brain.closeContactRadius = closeContactRadius;
                 brain.packSpawned = true;
                 brain.player = player;
                 brain.patrolPoints = patrolPoints;
@@ -341,6 +367,23 @@ public class MonsterBrain : MonoBehaviour
 
     private bool TryFindPackSpawnPoint(out Vector3 result)
     {
+        // Use known walkable patrol points, even when the player locked the basement door.
+        if (SplitPair && player != null && patrolPoints != null)
+        {
+            float bestDistance = float.PositiveInfinity;
+            result = default;
+            foreach (var point in patrolPoints)
+            {
+                if (point == null || !NavMesh.SamplePosition(point.position, out var nav, 1f, agent.areaMask)) continue;
+                float distance = Vector3.Distance(nav.position, player.position);
+                if (distance < packSpawnMinDistFromPlayer || distance >= bestDistance ||
+                    Vector3.Distance(nav.position, transform.position) < 4f) continue;
+                bestDistance = distance;
+                result = nav.position;
+            }
+            if (!float.IsPositiveInfinity(bestDistance)) return true;
+        }
+
         for (int attempt = 0; attempt < 20; attempt++)
         {
             float angle = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
@@ -373,6 +416,7 @@ public class MonsterBrain : MonoBehaviour
     // ---------- ОСНОВНОЙ ЦИКЛ ----------
     private void Update()
     {
+        if (AsylumMenu.Blocking) return;
         if (player == null)
         {
             ResolvePlayerReference();
@@ -393,7 +437,7 @@ public class MonsterBrain : MonoBehaviour
             return;
         }
 
-        TrackPlayerVelocity();
+        if (CanSee) TrackPlayerVelocity();
 
         if (phase == MonsterPhase.Incapacitated)
         {
@@ -409,16 +453,28 @@ public class MonsterBrain : MonoBehaviour
         if (Time.time < roarPauseUntil)
         {
             agent.isStopped = true;
-            FacePosition(player.position, 4f);
+            if (!SplitPair) FacePosition(player.position, 4f);
             SetFloat(SpeedHash, 0f);
             return;
         }
 
         agent.isStopped = false;
 
+        if (State != MonsterState.Retreat && !agent.pathPending && agent.hasPath &&
+            agent.pathStatus == NavMeshPathStatus.PathPartial && agent.remainingDistance < 1.5f)
+        {
+            LeaveDoor(agent.pathEndPosition, null);
+        }
+        if (State == MonsterState.Retreat)
+        {
+            UpdateRetreat();
+            float speed = agent.velocity.magnitude;
+            SetFloat(SpeedHash, speed);
+            monsterAudio?.UpdateMovementAudio(speed, State, player);
+            return;
+        }
         UpdateAwareness();
         CheckCloseContact();
-        TryOpenNearbyDoor();
 
         switch (State)
         {
@@ -462,7 +518,7 @@ public class MonsterBrain : MonoBehaviour
             CurrentLightFactor = ComputePlayerLightFactor();
         }
 
-        seesPlayer = phase >= MonsterPhase.Sight && CanSeePlayer();
+        seesPlayer = CanSee && CanSeePlayer();
 
         if (seesPlayer)
         {
@@ -498,7 +554,18 @@ public class MonsterBrain : MonoBehaviour
 
     private void CheckCloseContact()
     {
+        if (SplitPair)
+        {
+            if (CanSee && !seesPlayer) return;
+            if (CanHear && (Time.time - lastHeardAt > 2f ||
+                Vector3.Distance(lastKnownPos, player.position) > attackRange)) return;
+        }
         float dist = Vector3.Distance(transform.position, player.position);
+        if (dist > Mathf.Max(attackRange, closeContactRadius)) return;
+        // A thin wall can separate two characters within melee range.
+        if (!seesPlayer && !HasLineOfSight(transform.position + Vector3.up * eyeHeight,
+                player.position + Vector3.up * 0.8f, dist + eyeHeight)) return;
+
         if (dist <= attackRange)
         {
             FacePosition(player.position, 10f);
@@ -509,7 +576,7 @@ public class MonsterBrain : MonoBehaviour
         if (dist <= closeContactRadius)
         {
             lastKnownPos = player.position;
-            if (phase >= MonsterPhase.Sight)
+            if (CanSee)
             {
                 awareness = 1f;
                 EnterChase(player.position, howlToPack: true);
@@ -527,7 +594,7 @@ public class MonsterBrain : MonoBehaviour
     {
         agent.speed = walkSpeed;
 
-        if (phase >= MonsterPhase.Smell && TryPickUpScentTrail())
+        if (CanSmell && TryPickUpScentTrail())
         {
             isUrgentInvestigate = false;
             SetState(MonsterState.Investigate);
@@ -536,6 +603,7 @@ public class MonsterBrain : MonoBehaviour
 
         if ((patrolPoints != null && patrolPoints.Length > 0) || roamRandomlyWithoutPatrolPoints)
         {
+            patrolIndex = -1;
             patrolWaitTimer = 0f;
             hasRoamDestination = false;
             SetState(MonsterState.Patrol);
@@ -546,7 +614,7 @@ public class MonsterBrain : MonoBehaviour
     {
         agent.speed = walkSpeed;
 
-        if (phase >= MonsterPhase.Smell && TryPickUpScentTrail())
+        if (CanSmell && TryPickUpScentTrail())
         {
             isUrgentInvestigate = false;
             SetState(MonsterState.Investigate);
@@ -558,7 +626,14 @@ public class MonsterBrain : MonoBehaviour
         {
             if (patrolIndex < 0)
             {
+                if (Time.time < nextPatrolCheck) return;
                 patrolIndex = FindNearestPatrolIndex();
+                if (patrolIndex < 0)
+                {
+                    // A closed door can leave every waypoint outside this room.
+                    nextPatrolCheck = Time.time + 2f;
+                    return;
+                }
                 SetDestinationSafe(patrolPoints[patrolIndex].position);
                 return;
             }
@@ -570,7 +645,11 @@ public class MonsterBrain : MonoBehaviour
                 {
                     patrolWaitTimer = 0f;
                     patrolIndex = (patrolIndex + 1) % patrolPoints.Length;
-                    SetDestinationSafe(patrolPoints[patrolIndex].position);
+                    var point = patrolPoints[patrolIndex];
+                    if (point != null && CanReach(point.position))
+                        SetDestinationSafe(point.position);
+                    else
+                        patrolIndex = -1;
                 }
             }
         }
@@ -607,16 +686,9 @@ public class MonsterBrain : MonoBehaviour
         agent.speed = isUrgentInvestigate ? chaseSpeed * 0.85f : investigateSpeed;
         SetDestinationSafe(lastKnownPos);
 
-        if (Vector3.Distance(transform.position, player.position) <= attackRange)
-        {
-            FacePosition(player.position, 10f);
-            TryAttack();
-            return;
-        }
-
         if (HasReachedDestination(0.65f) || IsStuck())
         {
-            if (phase >= MonsterPhase.Smell && followingScent && TryAdvanceScentTrail())
+            if (CanSmell && followingScent && TryAdvanceScentTrail())
             {
                 SetDestinationSafe(lastKnownPos);
                 return;
@@ -641,12 +713,6 @@ public class MonsterBrain : MonoBehaviour
                 : player.position;
 
             SetDestinationSafe(player.position);
-
-            if (Vector3.Distance(transform.position, player.position) <= attackRange)
-            {
-                FacePosition(player.position, 12f);
-                TryAttack();
-            }
         }
         else
         {
@@ -654,7 +720,7 @@ public class MonsterBrain : MonoBehaviour
 
             if (HasReachedDestination(0.95f) || IsStuck())
             {
-                if (phase >= MonsterPhase.Smell && TryPickUpScentTrail())
+                if (CanSmell && TryPickUpScentTrail())
                 {
                     isUrgentInvestigate = true;
                     SetState(MonsterState.Investigate);
@@ -672,7 +738,7 @@ public class MonsterBrain : MonoBehaviour
         searchSubPointTimer -= Time.deltaTime;
         agent.speed = walkSpeed;
 
-        if (phase >= MonsterPhase.Smell && TryPickUpScentTrail())
+        if (CanSmell && TryPickUpScentTrail())
         {
             isUrgentInvestigate = false;
             SetState(MonsterState.Investigate);
@@ -714,7 +780,7 @@ public class MonsterBrain : MonoBehaviour
             onPlayerSpotted?.Invoke();
             monsterAudio?.PlayRage();
 
-            if (phase == MonsterPhase.Pack && howlToPack && Time.time >= nextPackHowlTime)
+            if (phase == MonsterPhase.Pack && !SplitPair && howlToPack && Time.time >= nextPackHowlTime)
             {
                 nextPackHowlTime = Time.time + 6f;
                 NoiseSystem.Emit(targetPos, packHowlRadius, NoiseType.MonsterHowl, gameObject);
@@ -778,7 +844,7 @@ public class MonsterBrain : MonoBehaviour
     // ---------- ЧУВСТВА ----------
     private void OnNoiseHeardDetailed(NoiseEvent noise)
     {
-        if (phase < MonsterPhase.Hearing)
+        if (!CanHear || State == MonsterState.Retreat)
         {
             return;
         }
@@ -791,7 +857,7 @@ public class MonsterBrain : MonoBehaviour
         // Pack howl only coordinates pack members
         if (noise.Type == NoiseType.MonsterHowl)
         {
-            if (phase == MonsterPhase.Pack && State != MonsterState.Chase)
+            if (phase == MonsterPhase.Pack && !SplitPair && State != MonsterState.Chase)
             {
                 float howlDist = Vector3.Distance(transform.position, noise.Position);
                 if (howlDist <= noise.Radius)
@@ -811,12 +877,13 @@ public class MonsterBrain : MonoBehaviour
         }
 
         float dist = Vector3.Distance(transform.position, noise.Position);
-        if (dist > noise.Radius * hearingMultiplier)
+        if (dist > noise.Radius * hearingMultiplier || !CanReach(noise.Position))
         {
             return;
         }
 
         lastKnownPos = noise.Position;
+        lastHeardAt = Time.time;
         followingScent = false;
 
         // If player is sprinting/loud nearby, rush straight toward the noise!
@@ -923,7 +990,7 @@ public class MonsterBrain : MonoBehaviour
         if (Time.time >= nextLightCacheTime)
         {
             nextLightCacheTime = Time.time + 3f;
-            cachedSceneLights = FindObjectsByType<Light>(FindObjectsSortMode.None);
+            cachedSceneLights = FindObjectsByType<Light>();
         }
 
         Vector3 samplePos = player.position + Vector3.up * 1.0f;
@@ -970,6 +1037,8 @@ public class MonsterBrain : MonoBehaviour
     // ---------- ОБОНЯНИЕ (СВЕЖИЙ СЛЕД + АНТИ-КЕМПИНГ) ----------
     private bool TryPickUpScentTrail()
     {
+        if (Time.time < nextScentCheck) return false;
+        nextScentCheck = Time.time + .35f;
         var nodes = ScentTrail.ActiveNodes;
         if (nodes.Count == 0)
         {
@@ -989,7 +1058,7 @@ public class MonsterBrain : MonoBehaviour
 
             float effectiveSmell = smellRadius * node.Intensity;
             float dist = Vector3.Distance(transform.position, node.Position);
-            if (dist <= effectiveSmell && node.Timestamp > bestTimestamp)
+            if (dist <= effectiveSmell && node.Timestamp > bestTimestamp && CanReach(node.Position))
             {
                 bestTimestamp = node.Timestamp;
                 bestIdx = i;
@@ -1016,7 +1085,7 @@ public class MonsterBrain : MonoBehaviour
             if (nodes[i].Timestamp > lastScentTimestamp + 0.05f)
             {
                 float dist = Vector3.Distance(transform.position, nodes[i].Position);
-                if (dist <= smellRadius * 1.4f * nodes[i].Intensity)
+                if (dist <= smellRadius * 1.4f * nodes[i].Intensity && CanReach(nodes[i].Position))
                 {
                     lastScentTimestamp = nodes[i].Timestamp;
                     lastKnownPos = nodes[i].Position;
@@ -1028,44 +1097,97 @@ public class MonsterBrain : MonoBehaviour
         return false;
     }
 
-    // ---------- ДВЕРИ (СОВМЕСТИМО С ВЕТКОЙ doors БЕЗ ЗАВИСИМОСТИ) ----------
-    private void TryOpenNearbyDoor()
+    private void OnDoorClosing(DoorOpen door)
     {
-        if (!canOpenDoors || Time.time < nextDoorCheckTime)
+        if (phase == MonsterPhase.Incapacitated || player == null || !IsAgentReady()) return;
+        Bounds doorway = door.ClosedBounds;
+        Vector3 from = transform.position + Vector3.up;
+        Vector3 to = player.position + Vector3.up * .8f;
+        if (doorway.SqrDistance(from) > 8f * 8f) return;
+
+        // Only break pursuit if the closing leaf actually separates us.
+        if (doorway.IntersectRay(new Ray(from, to - from), out float distance) &&
+            distance < Vector3.Distance(from, to))
         {
+            LeaveDoor(doorway.center, door);
+        }
+    }
+
+    private void LeaveDoor(Vector3 blockedPosition, DoorOpen door)
+    {
+        blockedDoor = door;
+        blockedPoint = blockedPosition;
+        retreatStart = Time.time;
+        retreatMoving = false;
+        awareness = 0f;
+        seesPlayer = false;
+        followingScent = false;
+        lastScentTimestamp = Time.time;
+        isUrgentInvestigate = false;
+        agent.ResetPath();
+        SetState(MonsterState.Retreat);
+    }
+
+    private void UpdateRetreat()
+    {
+        float elapsed = Time.time - retreatStart;
+        if ((blockedDoor != null && blockedDoor.IsOpen) || elapsed > 6f)
+        {
+            FinishRetreat();
             return;
         }
 
-        nextDoorCheckTime = Time.time + 0.35f;
-
-        Vector3 origin = transform.position + Vector3.up * 1.1f;
-        if (!Physics.SphereCast(origin, 0.4f, transform.forward, out RaycastHit hit, doorCheckDistance, ~0, QueryTriggerInteraction.Ignore))
+        // Let the door swing shut and the navigation mesh update before choosing a route.
+        if (elapsed < .85f) return;
+        if (!retreatMoving)
         {
-            return;
-        }
-
-        MonoBehaviour[] behaviours = hit.collider.GetComponentsInParent<MonoBehaviour>();
-        for (int i = 0; i < behaviours.Length; i++)
-        {
-            MonoBehaviour b = behaviours[i];
-            if (b == null || b.GetType().Name != "DoorOpen")
+            agent.speed = walkSpeed;
+            var path = new NavMeshPath();
+            float best = 0f;
+            Vector3 destination = transform.position;
+            Vector3 away = Vector3.ProjectOnPlane(transform.position - blockedPoint, Vector3.up).normalized;
+            for (int i = 0; i < 16; i++)
             {
-                continue;
+                float angle = i * 22.5f * Mathf.Deg2Rad;
+                Vector3 direction = new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle));
+                if (Vector3.Dot(direction, away) < -.1f) continue;
+                var candidate = transform.position + direction * 7f;
+                if (!NavMesh.SamplePosition(candidate, out var hit, 3f, agent.areaMask) ||
+                    !agent.CalculatePath(hit.position, path) || path.status != NavMeshPathStatus.PathComplete)
+                    continue;
+
+                float score = Vector3.Distance(hit.position, blockedPoint) + Vector3.Dot(direction, away);
+                if (score <= best) continue;
+                destination = hit.position;
+                best = score;
             }
-
-            Type t = b.GetType();
-            FieldInfo isOpenField = t.GetField("isOpen", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            bool alreadyOpen = isOpenField != null && isOpenField.FieldType == typeof(bool) && (bool)isOpenField.GetValue(b);
-
-            if (!alreadyOpen)
+            if (best == 0f && !TryPickRandomRoamPoint(out destination))
             {
-                MethodInfo toggle = t.GetMethod("ToggleDoor", BindingFlags.Instance | BindingFlags.Public);
-                toggle?.Invoke(b, null);
-                nextDoorCheckTime = Time.time + doorOpenCooldown;
-                NoiseSystem.Emit(hit.point, 10f, NoiseType.Door, gameObject);
+                FinishRetreat();
+                return;
             }
-            return;
+            agent.SetDestination(destination);
+            retreatMoving = true;
         }
+        else if (HasReachedDestination(.5f) || IsStuck())
+        {
+            FinishRetreat();
+        }
+    }
+
+    private void FinishRetreat()
+    {
+        blockedDoor = null;
+        lastScentTimestamp = Time.time;
+        SetState(MonsterState.Idle);
+    }
+
+    private bool CanReach(Vector3 target)
+    {
+        if (!IsAgentReady() || !NavMesh.SamplePosition(target, out var hit, 1.5f, agent.areaMask)) return false;
+        reachabilityPath ??= new NavMeshPath();
+        return agent.CalculatePath(hit.position, reachabilityPath) &&
+               reachabilityPath.status == NavMeshPathStatus.PathComplete;
     }
 
     // ---------- НАВИГАЦИЯ ----------
@@ -1122,7 +1244,7 @@ public class MonsterBrain : MonoBehaviour
 
     private int FindNearestPatrolIndex()
     {
-        int best = 0;
+        int best = -1;
         float bestDist = float.MaxValue;
         for (int i = 0; i < patrolPoints.Length; i++)
         {
@@ -1132,7 +1254,7 @@ public class MonsterBrain : MonoBehaviour
             }
 
             float d = Vector3.Distance(transform.position, patrolPoints[i].position);
-            if (d < bestDist)
+            if (d < bestDist && CanReach(patrolPoints[i].position))
             {
                 bestDist = d;
                 best = i;
@@ -1198,7 +1320,7 @@ public class MonsterBrain : MonoBehaviour
         Vector3 eye = transform.position + Vector3.up * eyeHeight;
 
         // Vision cone
-        if (phase >= MonsterPhase.Sight)
+        if (CanSee)
         {
             Gizmos.color = seesPlayer ? Color.red : new Color(1f, 0.9f, 0.2f, 0.6f);
             Vector3 leftDir = Quaternion.Euler(0f, -viewAngle * 0.5f, 0f) * transform.forward;
@@ -1209,7 +1331,7 @@ public class MonsterBrain : MonoBehaviour
         }
 
         // Smell radius
-        if (phase >= MonsterPhase.Smell)
+        if (CanSmell)
         {
             Gizmos.color = new Color(0.8f, 0.2f, 1f, 0.35f);
             Gizmos.DrawWireSphere(transform.position, smellRadius);

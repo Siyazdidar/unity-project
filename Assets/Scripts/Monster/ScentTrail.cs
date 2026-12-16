@@ -45,7 +45,9 @@ public class ScentTrail : MonoBehaviour
     private float dropTimer;
     private Vector3 campAnchor;
 
-    private void OnEnable()
+    private void OnEnable() => ResetTrail();
+
+    public void ResetTrail()
     {
         Clear();
         campAnchor = transform.position;

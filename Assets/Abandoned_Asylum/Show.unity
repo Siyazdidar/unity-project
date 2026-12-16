@@ -3056,7 +3056,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d345cc6d2a683704a800ebfd68b1d86a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DoorOpen
-  openAngle: 104.579
+  openAngle: -104.579
+  startsOpen: 1
   speed: 4
 --- !u!1 &594037750 stripped
 GameObject:

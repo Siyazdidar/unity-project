@@ -39,11 +39,22 @@ public class PlayerNoise : MonoBehaviour
     private void Awake()
     {
         controller = GetComponent<CharacterController>();
+        ResetPosition();
+    }
+
+    public void ResetPosition()
+    {
         lastPosition = transform.position;
+        stepTimer = airTime = 0f;
     }
 
     private void Update()
     {
+        if (AsylumMenu.Blocking)
+        {
+            lastPosition = transform.position;
+            return;
+        }
         UpdatePostureFlags();
 
         float dt = Mathf.Max(Time.deltaTime, 0.0001f);

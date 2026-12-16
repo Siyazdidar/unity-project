@@ -47,7 +47,7 @@ NavMeshAgent:
   m_GameObject: {fileID: 100000001}
   m_Enabled: 1
   m_AgentTypeID: 0
-  m_Radius: 0.45
+  m_Radius: 0.32
   m_Speed: 2.2
   m_Acceleration: 10
   avoidancePriority: 50
@@ -79,7 +79,7 @@ CapsuleCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 2
-  m_Radius: 0.45
+  m_Radius: 0.32
   m_Height: 2.1
   m_Direction: 1
   m_Center: {x: 0, y: 1.05, z: 0}
@@ -228,9 +228,6 @@ MonoBehaviour:
   searchTime: 6.5
   cornerPredictionDistance: 3
   stuckTimeout: 3.5
-  canOpenDoors: 1
-  doorCheckDistance: 1.8
-  doorOpenCooldown: 1.2
   packSize: 2
   packSpawnMinDistFromPlayer: 10
   packHowlRadius: 35

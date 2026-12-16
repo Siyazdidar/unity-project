@@ -2,8 +2,14 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 [RequireComponent(typeof(CharacterController))]
+[DefaultExecutionOrder(-10)]
 public class PlayerController : MonoBehaviour
 {
+    public bool IsInvincible { get; private set; }
+    public bool UsedInvincibility { get; private set; }
+    public float SensitivityScale { get; set; } = 1f;
+    public float MotionScale { get; set; } = .75f;
+
     [Header("References")]
     [SerializeField] private Transform cameraTransform;
     [SerializeField] private Animator armsAnimator;
@@ -28,12 +34,8 @@ public class PlayerController : MonoBehaviour
     [SerializeField] private float mouseSensitivity = 0.02f;
     [SerializeField] private float maxLookAngle = 80f;
 
-    [Header("Animation")]
-    [SerializeField] private float speedDampTime = 0.1f;
-
-    private static readonly int SpeedHash = Animator.StringToHash("Speed");
-    private static readonly int IsCrouchingHash = Animator.StringToHash("IsCrouching");
-    private static readonly int JumpHash = Animator.StringToHash("Jump");
+    private FirstPersonArms arms;
+    private Vector2 lookDelta;
 
     private readonly Collider[] ceilingHits = new Collider[8];
 
@@ -77,6 +79,7 @@ public class PlayerController : MonoBehaviour
 
         controller.height = standHeight;
         controller.center = new Vector3(0f, standHeight * 0.5f, 0f);
+        if (armsAnimator != null) arms = FirstPersonArms.Create(armsAnimator, cameraTransform);
 
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
@@ -84,6 +87,13 @@ public class PlayerController : MonoBehaviour
 
     private void Update()
     {
+        if (AsylumMenu.Blocking) return;
+        if (Keyboard.current != null && Keyboard.current.iKey.wasPressedThisFrame)
+        {
+            IsInvincible = !IsInvincible;
+            UsedInvincibility = true;
+        }
+
         if (Keyboard.current == null || Mouse.current == null)
         {
             return;
@@ -96,7 +106,8 @@ public class PlayerController : MonoBehaviour
 
     private void HandleLook()
     {
-        Vector2 delta = Mouse.current.delta.ReadValue() * mouseSensitivity;
+        Vector2 delta = Mouse.current.delta.ReadValue() * (mouseSensitivity * SensitivityScale);
+        lookDelta = delta;
 
         transform.Rotate(Vector3.up * delta.x);
 
@@ -154,11 +165,10 @@ public class PlayerController : MonoBehaviour
             verticalVelocity = -2f;
         }
 
-        bool jumped = false;
+        bool grounded = controller.isGrounded;
         if (kb.spaceKey.wasPressedThisFrame && controller.isGrounded && !isCrouching)
         {
             verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
-            jumped = true;
         }
 
         verticalVelocity += gravity * Time.deltaTime;
@@ -166,23 +176,24 @@ public class PlayerController : MonoBehaviour
         Vector3 velocity = move * speed + Vector3.up * verticalVelocity;
         controller.Move(velocity * Time.deltaTime);
 
-        UpdateAnimator(move.magnitude * speed, jumped);
+        Vector3 planar = Vector3.ProjectOnPlane(controller.velocity, Vector3.up);
+        arms?.Animate(planar.magnitude, controller.isGrounded, !grounded && controller.isGrounded,
+            isCrouching, verticalVelocity, lookDelta, MotionScale);
     }
 
-    private void UpdateAnimator(float currentSpeed, bool jumped)
+    public void ReachForKey() => arms?.Reach();
+
+    internal void Restore(AsylumSave save)
     {
-        if (armsAnimator == null)
-        {
-            return;
-        }
-
-        armsAnimator.SetFloat(SpeedHash, currentSpeed, speedDampTime, Time.deltaTime);
-        armsAnimator.SetBool(IsCrouchingHash, isCrouching);
-
-        if (jumped)
-        {
-            armsAnimator.SetTrigger(JumpHash);
-        }
+        controller.enabled = false;
+        transform.SetPositionAndRotation(save.position, Quaternion.Euler(0, save.yaw, 0));
+        controller.enabled = true;
+        UsedInvincibility = save.practice;
+        verticalVelocity = 0;
+        cameraPitch = 0;
+        Physics.SyncTransforms();
+        if (TryGetComponent<PlayerNoise>(out var noise)) noise.ResetPosition();
+        if (TryGetComponent<ScentTrail>(out var trail)) trail.ResetTrail();
     }
 
     private bool CanStandUp()

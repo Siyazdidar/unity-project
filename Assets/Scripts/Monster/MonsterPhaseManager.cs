@@ -21,7 +21,7 @@ public class MonsterPhaseManager : MonoBehaviour
     public float bannerDuration = 4.5f;
 
     [Header("Отладка и тест-клавиши")]
-    [Tooltip("Клавиши: [1-5] выбор фазы, [N] следующая фаза, [F1] показать/скрыть Debug HUD.")]
+    [Tooltip("Клавиши: [1-5] выбор фазы, [N] следующая фаза, [F1] показать/to hide Debug HUD.")]
     public bool enableTestHotkeys = true;
     public bool showDebugHUD = true;
 
@@ -96,7 +96,7 @@ public class MonsterPhaseManager : MonoBehaviour
         CurrentPhase = newPhase;
         phaseTimer = 0f;
 
-        MonsterBrain[] monsters = FindObjectsByType<MonsterBrain>(FindObjectsSortMode.None);
+        MonsterBrain[] monsters = FindObjectsByType<MonsterBrain>();
         for (int i = 0; i < monsters.Length; i++)
         {
             if (monsters[i] != null)
@@ -116,24 +116,24 @@ public class MonsterPhaseManager : MonoBehaviour
         switch (phase)
         {
             case MonsterPhase.Incapacitated:
-                bannerTitle = "ТИШИНА...";
-                bannerSubtitle = "Монстр ещё не проснулся.";
+                bannerTitle = "SILENCE";
+                bannerSubtitle = "It is still asleep.";
                 break;
             case MonsterPhase.Hearing:
-                bannerTitle = "ОН МОЖЕТ СЛЫШАТЬ";
-                bannerSubtitle = "Приседай (Ctrl / C), чтобы двигаться тихо. Бег и прыжки выдают тебя.";
+                bannerTitle = "IT CAN HEAR YOU";
+                bannerSubtitle = "Crouch with Ctrl or C. Running and jumping give you away.";
                 break;
             case MonsterPhase.Sight:
-                bannerTitle = "ОН МОЖЕТ ВИДЕТЬ";
-                bannerSubtitle = "Держись в тени и за укрытиями. Свет делает тебя заметнее.";
+                bannerTitle = "IT CAN SEE YOU";
+                bannerSubtitle = "Stay in the shadows. Keep cover between you and the hunter.";
                 break;
             case MonsterPhase.Smell:
-                bannerTitle = "ОН ЧУЕТ ТВОЙ ЗАПАХ";
-                bannerSubtitle = "Не сиди на одном месте — он выследит тебя по следу.";
+                bannerTitle = "IT HAS YOUR SCENT";
+                bannerSubtitle = "Keep moving. It can follow your trail.";
                 break;
             case MonsterPhase.Pack:
-                bannerTitle = "ОН НЕ ОДИН";
-                bannerSubtitle = "Появилась стая. Если один увидит тебя — сбегутся остальные.";
+                bannerTitle = "THERE ARE TWO";
+                bannerSubtitle = "One sees. The other hears. Reach the main entrance.";
                 break;
         }
 
@@ -185,9 +185,9 @@ public class MonsterPhaseManager : MonoBehaviour
 
     private void DrawDebugHUD()
     {
-        MonsterBrain primary = FindFirstObjectByType<MonsterBrain>();
-        PlayerNoise pNoise = FindFirstObjectByType<PlayerNoise>();
-        ScentTrail scent = FindFirstObjectByType<ScentTrail>();
+        MonsterBrain primary = FindAnyObjectByType<MonsterBrain>();
+        PlayerNoise pNoise = FindAnyObjectByType<PlayerNoise>();
+        ScentTrail scent = FindAnyObjectByType<ScentTrail>();
 
         float w = 310f;
         float h = 162f;
@@ -204,19 +204,19 @@ public class MonsterPhaseManager : MonoBehaviour
         };
         style.normal.textColor = Color.white;
 
-        string stateText = primary != null ? primary.State.ToString() : "Нет монстра";
+        string stateText = primary != null ? primary.State.ToString() : "No monster";
         string awarenessText = primary != null ? $"{Mathf.RoundToInt(primary.Awareness * 100f)}%" : "-";
         string lightText = primary != null ? primary.CurrentLightFactor.ToString("0.00") : "-";
-        string noiseText = pNoise != null ? (pNoise.IsCrouching ? "Присед (тихо)" : (pNoise.IsRunning ? "Бег (громко!)" : "Ходьба")) : "-";
-        string scentText = scent != null ? $"x{scent.CurrentCampIntensity:0.0} ({ScentTrail.ActiveNodes.Count} т.)" : "-";
+        string noiseText = pNoise != null ? (pNoise.IsCrouching ? "Crouching (quiet)" : (pNoise.IsRunning ? "Running (loud)" : "Walking")) : "-";
+        string scentText = scent != null ? $"x{scent.CurrentCampIntensity:0.0} ({ScentTrail.ActiveNodes.Count} nodes)" : "-";
 
         string info =
-            $"<b>COBB MONSTER DEBUG</b>  [F1 скрыть]\n" +
-            $"Фаза: <b><color=#ff6655>{CurrentPhase}</color></b>  |  Состояние: <b>{stateText}</b>\n" +
-            $"Подозрение: {awarenessText}  |  Свет: {lightText}\n" +
-            $"Игрок: {noiseText}  |  Запах: {scentText}\n" +
-            $"Тест: [1-5] фаза, [N] след. фаза\n" +
-            $"Управление: WASD, Shift бег, Ctrl/C присед";
+            $"<b>COBB MONSTER DEBUG</b>  [F1 to hide]\n" +
+            $"Phase: <b><color=#ff6655>{CurrentPhase}</color></b>  |  State: <b>{stateText}</b>\n" +
+            $"Suspicion: {awarenessText}  |  Light: {lightText}\n" +
+            $"Player: {noiseText}  |  Scent: {scentText}\n" +
+            $"Test: [1-5] phase, [N] next phase\n" +
+            $"Controls: WASD, Shift to run, Ctrl/C to crouch";
 
         GUI.Label(new Rect(rect.x + 10f, rect.y + 8f, rect.width - 20f, rect.height - 16f), info, style);
 
